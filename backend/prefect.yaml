@@ -1,0 +1,25 @@
+# prefect.yaml
+
+# A unique name for this project
+name: news-aggregator
+
+# The work pool your worker is subscribed to
+work_pool:
+  name: default-agent-pool
+
+# Define one or more deployments for this project
+deployments:
+  - name: News Aggregator Deployment
+    # The entrypoint to your flow function
+    entrypoint: flows.py:news_aggregator_flow
+    schedule:
+      # The schedule from your previous script
+      cron: "*/5 * * * *"
+      timezone: UTC
+    tags: ["news-aggregator", "production"]
+    # This section is crucial for your setup
+    pull:
+      # Tells the worker to ensure it's in the correct directory before running.
+      # This declaratively solves the very first error you had.
+      - prefect.deployments.steps.set_working_directory:
+          directory: /app/backend

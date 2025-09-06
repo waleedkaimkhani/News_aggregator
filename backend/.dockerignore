@@ -1,0 +1,12 @@
+__pycache__
+.pytest_cache
+.env
+*.pyc
+*.log
+.vscode/
+.git/
+.gitignore
+__pycache__/
+celerybeat-schedule
+celeryd@%h.pid
+celeryd.log

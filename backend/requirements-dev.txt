@@ -1,0 +1,7 @@
+pytest
+pytest-mock
+pytest-asyncio
+
+# Code Quality
+ruff
+black

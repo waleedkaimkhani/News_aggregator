@@ -1,0 +1,141 @@
+# Define a reusable build configuration using a YAML anchor
+x-backend-build: &backend-build
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+
+services:
+  backend:
+    # Use the anchor to specify the build configuration
+    <<: *backend-build
+    image: my-fastapi-app:latest
+    container_name: backend
+    working_dir: /app/backend
+    command: uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload
+    ports:
+      - "8000:8000"
+    env_file:
+      - ./backend/.env
+    volumes:
+      - ./backend:/app/backend
+      - ./backend/models:/app/backend/models
+    environment:
+      - PYTHONPATH=/app
+      - PREFECT_API_URL=http://prefect-server:4200/api
+    depends_on:
+      - db
+    restart: no
+
+  prefect-server:
+    # Use the same anchor here
+    <<: *backend-build
+    image: my-fastapi-app:latest
+    container_name: prefect-server
+    command: prefect server start --host 0.0.0.0 --port 4200
+    # ... (rest of the service configuration is the same)
+    environment:
+      - PREFECT_UI_API_URL=http://localhost:4200/api
+      - PREFECT_API_DATABASE_CONNECTION_URL=postgresql+asyncpg://prefect:prefect@prefect-db:5432/prefect
+      - PREFECT_CLOUD_ENABLE_ORCHESTRATION_TELEMETRY=false
+    ports:
+      - "4200:4200"
+    depends_on:
+      prefect-db:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    restart: always
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:4200/api/health')\" || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+
+  prefect-worker:
+    # Use the same anchor here
+    <<: *backend-build
+    image: my-fastapi-app:latest
+    container_name: prefect-worker
+    command: /bin/sh -c "sleep 5 && prefect worker start -p default-agent-pool"
+    # ... (rest of the service configuration is the same)
+    environment:
+      - PREFECT_API_URL=http://prefect-server:4200/api
+      - PYTHONPATH=/app
+      - PREFECT_WORK_DIRECTORY=/app/backend
+    depends_on:
+      prefect-server:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    volumes:
+      - ./backend:/app/backend
+    restart: always
+
+  model_service:
+    # Use the same anchor here
+    <<: *backend-build
+    image: my-fastapi-app:latest
+    container_name: model_service
+    working_dir: /app/backend
+    command: uvicorn backend.model_service:app --host 0.0.0.0 --port 8001
+    # ... (rest of the service configuration is the same)
+    env_file:
+      - backend/.env
+    volumes:
+      - ./backend:/app/backend
+      - ./backend/models:/app/backend/models
+    environment:
+      - PYTHONPATH=/app
+    ports:
+      - "8001:8001"
+    depends_on:
+      - db
+      - backend
+    restart: no
+
+  # --- Other services remain unchanged ---
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: frontend
+    ports:
+      - "3000:80"
+    volumes:
+      - ./frontend:/app
+    depends_on:
+      - backend
+    restart: always
+
+  db:
+    image: postgres:15
+    container_name: db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: newsdb
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: always
+
+  prefect-db:
+    image: postgres:15
+    container_name: prefect-db
+    environment:
+      POSTGRES_USER: prefect
+      POSTGRES_PASSWORD: prefect
+      POSTGRES_DB: prefect
+    volumes:
+      - prefect_db_data:/var/lib/postgresql/data
+    restart: always
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U prefect -d prefect"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:
+  prefect_db_data:
